@@ -1,0 +1,4 @@
+# Linux must run these files, so keep LF line endings on Windows
+*.sh        text eol=lf
+*.tpl       text eol=lf
+Jenkinsfile text eol=lf

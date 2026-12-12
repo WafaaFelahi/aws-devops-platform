@@ -1,180 +1,94 @@
-![Banner](./docs/images/banner.png)
+# ShopOps: automated deployment of an e-commerce platform on Amazon EKS
 
-<div align="center">
-  <div align="center">
+DevOps & AWS Cloud mini-project (Prof. Meriem Belguidoum), for the AWS Academy Learner Lab.
+Application: [aws-containers/retail-store-sample-app](https://github.com/aws-containers/retail-store-sample-app)
+(see [LICENSE](LICENSE)).
 
-[![Stars](https://img.shields.io/github/stars/aws-containers/retail-store-sample-app)](Stars)
-![GitHub License](https://img.shields.io/github/license/aws-containers/retail-store-sample-app?color=green)
-![Dynamic JSON Badge](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Faws-containers%2Fretail-store-sample-app%2Frefs%2Fheads%2Fmain%2F.release-please-manifest.json&query=%24%5B%22.%22%5D&label=release)
-![GitHub Release Date](https://img.shields.io/github/release-date/aws-containers/retail-store-sample-app)
+## Architecture
 
-  </div>
+| Layer | Components |
+|---|---|
+| CI/CD | GitHub webhook → Jenkins (EC2 t3.small) → Docker build → Trivy → ECR → EKS |
+| Network and compute | VPC 10.0.0.0/16, 2 public subnets (no NAT Gateway), EKS 1.35, 2 t3.medium nodes |
+| Application (`retail`) | ui, catalog (MySQL), carts (DynamoDB), orders (PostgreSQL, RabbitMQ), checkout (Redis) |
+| Observability | Prometheus + Grafana on gp3 volumes; CloudWatch alarm → SNS → Lambda → DynamoDB + S3 |
 
-  <strong>
-  <h2>AWS Containers Retail Sample</h2>
-  </strong>
-</div>
+All AWS roles are the existing `LabRole`. No IAM resource is created and no AWS key is stored in Git.
 
-This is a sample application designed to illustrate various concepts related to containers on AWS. It presents a sample retail store application including a product catalog, shopping cart and checkout.
+## Requirements
 
-It provides:
+AWS CLI, Terraform, kubectl, [Helm](https://helm.sh) (`winget install Helm.Helm`), Python, Git Bash.
+Start the lab, then copy **AWS Details → AWS CLI** into `~/.aws/credentials`
+(if you name the profile, run `export AWS_PROFILE=<name>`).
 
-- A demo store-front application with themes, pages to show container and application topology information, generative AI chat bot and utility functions for experimentation and demos.
-- An optional distributed component architecture using various languages and frameworks
-- A variety of different persistence backends for the various components like MariaDB (or MySQL), DynamoDB and Redis
-- The ability to run in different container orchestration technologies like Docker Compose, Kubernetes etc.
-- Pre-built container images for both x86-64 and ARM64 CPU architectures
-- All components instrumented for Prometheus metrics and OpenTelemetry OTLP tracing
-- Support for Istio on Kubernetes
-- Load generator which exercises all of the infrastructure
+## Deploy
 
-See the [features documentation](./docs/features.md) for more information.
-
-**This project is intended for educational purposes only and not for production use**
-
-![Screenshot](/docs/images/screenshot.png)
-
-## Application Architecture
-
-The application has been deliberately over-engineered to generate multiple de-coupled components. These components generally have different infrastructure dependencies, and may support multiple "backends" (example: Carts service supports MongoDB or DynamoDB).
-
-![Architecture](/docs/images/architecture.png)
-
-| Component                  | Language | Container Image                                                             | Helm Chart                                                                        | Description                             |
-| -------------------------- | -------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------- |
-| [UI](./src/ui/)            | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-ui)       | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-ui-chart)       | Store user interface                    |
-| [Catalog](./src/catalog/)  | Go       | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-catalog)  | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-catalog-chart)  | Product catalog API                     |
-| [Cart](./src/cart/)        | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-cart)     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-cart-chart)     | User shopping carts API                 |
-| [Orders](./src/orders)     | Java     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-orders)   | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-orders-chart)   | User orders API                         |
-| [Checkout](./src/checkout) | Node     | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-checkout) | [Link](https://gallery.ecr.aws/aws-containers/retail-store-sample-checkout-chart) | API to orchestrate the checkout process |
-
-## Quickstart
-
-The following sections provide quickstart instructions for various platforms.
-
-### Docker
-
-This deployment method will run the application as a single container on your local machine using `docker`.
-
-Pre-requisites:
-
-- Docker installed locally
-
-Run the container:
-
-```
-docker run -it --rm -p 8888:8080 public.ecr.aws/aws-containers/retail-store-sample-ui:1.0.0
+**Step 1 - State storage and budget**
+```bash
+./scripts/bootstrap.sh you@example.com
 ```
 
-Open the frontend in a browser window:
-
-```
-http://localhost:8888
-```
-
-To stop the container in `docker` use Ctrl+C.
-
-### Docker Compose
-
-This deployment method will run the application on your local machine using `docker-compose`.
-
-Pre-requisites:
-
-- Docker installed locally
-
-Download the latest Docker Compose file and use `docker compose` to run the application containers:
-
-```
-wget https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/docker-compose.yaml
-
-DB_PASSWORD='<some password>' docker compose --file docker-compose.yaml up
+**Step 2 - Infrastructure** (about 15-20 minutes; charges start here)
+```bash
+cd terraform
+terraform init -backend-config=backend.hcl
+terraform apply -var "admin_cidr=$(curl -s https://checkip.amazonaws.com)/32"
+cd ..
 ```
 
-Open the frontend in a browser window:
-
+**Steps 3 and 5 - Application and monitoring**
+```bash
+./scripts/deploy.sh
 ```
-http://localhost:8888
+It prints the shop URL and writes `jenkins-kubeconfig` for Jenkins.
+
+**Step 4 - Jenkins**
+1. Open the `jenkins_url` output. Get the first password over SSH (key: **AWS Details → Download PEM**):
+   `sudo cat /var/lib/jenkins/secrets/initialAdminPassword`
+2. Install the suggested plugins and create your admin user.
+3. Credentials → add **Secret file**, ID `eks-kubeconfig`, file `jenkins-kubeconfig`.
+4. New item → Pipeline → *Pipeline script from SCM* → this repository, branch `main`, path `Jenkinsfile`.
+   Enable *GitHub hook trigger for GITScm polling*, then run **Build Now** once.
+5. GitHub → Settings → Webhooks: `http://<jenkins-ip>:8080/github-webhook/`, content type JSON.
+
+**Step 6 - Alerts and serverless remediation**
+
+Prometheus alert (wait about 3 minutes, then check *Alerting* in Grafana):
+```bash
+kubectl -n retail run crash-test --image=public.ecr.aws/docker/library/busybox:stable -- sh -c "exit 1"
+kubectl -n retail delete pod crash-test
 ```
-
-To stop the containers in `docker compose` use Ctrl+C. To delete all the containers and related resources run:
-
-```
-docker compose -f docker-compose.yaml down
-```
-
-### Kubernetes
-
-This deployment method will run the application in an existing Kubernetes cluster.
-
-Pre-requisites:
-
-- Kubernetes cluster
-- `kubectl` installed locally
-
-Use `kubectl` to run the application:
-
-```
-kubectl apply -f https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/kubernetes.yaml
-kubectl wait --for=condition=available deployments --all
-```
-
-Get the URL for the frontend load balancer like so:
-
-```
-kubectl get svc ui
+CloudWatch → SNS → Lambda, without waiting for real load:
+```bash
+aws cloudwatch set-alarm-state --alarm-name shopops-node-cpu-high --state-value ALARM --state-reason "test"
+aws dynamodb scan --table-name shopops-incidents
+aws s3 ls s3://shopops-incidents-$(aws sts get-caller-identity --query Account --output text) --recursive
 ```
 
-To remove the application use `kubectl` again:
-
+**Step 7 - Resilience and cleanup**
+```bash
+./scripts/loadtest.sh                                  # HPA goes from 2 up to 5
+kubectl -n retail rollout history deployment/ui
+kubectl -n retail rollout undo deployment/ui
+./scripts/cleanup.sh                                   # before closing every session
 ```
-kubectl delete -f https://github.com/aws-containers/retail-store-sample-app/releases/latest/download/kubernetes.yaml
-```
+Write the post-mortem in [docs/post-mortem.md](docs/post-mortem.md), and see
+[Prometheus vs CloudWatch](docs/monitoring-comparison.md).
 
-### Terraform
+## Differences from the project sheet
 
-The following options are available to deploy the application using Terraform:
+| Sheet | This project | Reason |
+|---|---|---|
+| `;` inside HCL blocks | One argument per line | Invalid Terraform syntax |
+| Carts table with `id` only | Adds index `idx_global_customerId` | The cart service queries it |
+| EKS 1.30 | EKS 1.35 | 1.30 is no longer offered |
+| Jenkins uses `aws eks update-kubeconfig` | Limited Kubernetes ServiceAccount | Nodes already use LabRole, so EKS treats it as a node |
+| Default metadata settings | Launch template with hop limit 2 | Pods need LabRole to reach DynamoDB |
+| UI rolling update | No extra pod (`maxSurge: 0`) | Two t3.medium nodes are full at 5 replicas |
+| "MySQL/Redis" | Also PostgreSQL and RabbitMQ | Used by the orders service |
 
-| Name                                             | Description                                                                                                     |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| [Amazon EKS](./terraform/eks/default/)           | Deploys the application to Amazon EKS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [Amazon EKS (Minimal)](./terraform/eks/minimal/) | Deploys the application to Amazon EKS using in-cluster dependencies instead of RDS, DynamoDB etc.               |
-| [Amazon ECS](./terraform/ecs/default/)           | Deploys the application to Amazon ECS using other AWS services for dependencies, such as RDS, DynamoDB etc.     |
-| [AWS App Runner](./terraform/apprunner/)         | Deploys the application to AWS App Runner using other AWS services for dependencies, such as RDS, DynamoDB etc. |
+## Security notes
 
-## Security
-
-See [CONTRIBUTING](CONTRIBUTING.md#security-issue-notifications) for more information.
-
-## License
-
-This project is licensed under the MIT-0 License.
-
-This package depends on and may incorporate or retrieve a number of third-party
-software packages (such as open source packages) at install-time or build-time
-or run-time ("External Dependencies"). The External Dependencies are subject to
-license terms that you must accept in order to use this package. If you do not
-accept all of the applicable license terms, you should not use this package. We
-recommend that you consult your company’s open source approval policy before
-proceeding.
-
-Provided below is a list of External Dependencies and the applicable license
-identification as indicated by the documentation associated with the External
-Dependencies as of Amazon's most recent review.
-
-THIS INFORMATION IS PROVIDED FOR CONVENIENCE ONLY. AMAZON DOES NOT PROMISE THAT
-THE LIST OR THE APPLICABLE TERMS AND CONDITIONS ARE COMPLETE, ACCURATE, OR
-UP-TO-DATE, AND AMAZON WILL HAVE NO LIABILITY FOR ANY INACCURACIES. YOU SHOULD
-CONSULT THE DOWNLOAD SITES FOR THE EXTERNAL DEPENDENCIES FOR THE MOST COMPLETE
-AND UP-TO-DATE LICENSING INFORMATION.
-
-YOUR USE OF THE EXTERNAL DEPENDENCIES IS AT YOUR SOLE RISK. IN NO EVENT WILL
-AMAZON BE LIABLE FOR ANY DAMAGES, INCLUDING WITHOUT LIMITATION ANY DIRECT,
-INDIRECT, CONSEQUENTIAL, SPECIAL, INCIDENTAL, OR PUNITIVE DAMAGES (INCLUDING
-FOR ANY LOSS OF GOODWILL, BUSINESS INTERRUPTION, LOST PROFITS OR DATA, OR
-COMPUTER FAILURE OR MALFUNCTION) ARISING FROM OR RELATING TO THE EXTERNAL
-DEPENDENCIES, HOWEVER CAUSED AND REGARDLESS OF THE THEORY OF LIABILITY, EVEN
-IF AMAZON HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES. THESE LIMITATIONS
-AND DISCLAIMERS APPLY EXCEPT TO THE EXTENT PROHIBITED BY APPLICABLE LAW.
-
-MariaDB Community License - [LICENSE](https://mariadb.com/kb/en/mariadb-licenses/)
-MySQL Community Edition - [LICENSE](https://github.com/mysql/mysql-server/blob/8.0/LICENSE)
+- Jenkins port 8080 is open only to your IP and GitHub's webhook ranges; it uses HTTP, which is a lab limitation.
+- Pods can use `LabRole` through instance metadata, because the lab does not allow per-pod IAM roles.
+- Database passwords are generated at deploy time. In-cluster databases lose their data when a pod restarts.

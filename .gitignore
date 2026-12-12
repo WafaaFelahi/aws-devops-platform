@@ -40,3 +40,10 @@ screenshots
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+# ShopOps: never commit these
+kubeconfig*
+jenkins-kubeconfig
+*.pem
+*.key
+terraform/backend.hcl
+terraform/build/
