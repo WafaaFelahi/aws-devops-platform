@@ -13,6 +13,32 @@ Application: [aws-containers/retail-store-sample-app](https://github.com/aws-con
 | Application (`retail`) | ui, catalog (MySQL), carts (DynamoDB), orders (PostgreSQL, RabbitMQ), checkout (Redis) |
 | Observability | Prometheus + Grafana on gp3 volumes; CloudWatch alarm → SNS → Lambda → DynamoDB + S3 |
 
+```mermaid
+flowchart LR
+  dev[Developer] -->|git push| gh[GitHub]
+  gh -->|webhook| jk[Jenkins on EC2]
+  jk -->|docker build| tv[Trivy scan]
+  tv --> ecr[(Amazon ECR)]
+  ecr -->|kubectl apply| eks
+
+  subgraph aws[AWS - VPC 10.0.0.0/16]
+    subgraph eks[EKS cluster - 2 t3.medium nodes]
+      ui[ui] --> catalog[catalog / MySQL]
+      ui --> carts[carts / DynamoDB]
+      ui --> checkout[checkout / Redis]
+      checkout --> orders[orders / PostgreSQL + RabbitMQ]
+      prom[Prometheus + Grafana]
+    end
+    cw[CloudWatch alarm] --> sns[SNS] --> lam[Lambda] --> inc[(DynamoDB + S3 incident log)]
+  end
+  user[Customer] --> ui
+  prom -. scrapes .-> eks
+  eks -. node CPU .-> cw
+```
+
+Every push is scanned and deployed by the pipeline. If a node is overloaded, an alarm records the incident
+automatically. The same diagram is editable in [docs/diagrams.drawio.xml](docs/diagrams.drawio.xml).
+
 All AWS roles are the existing `LabRole`. No IAM resource is created and no AWS key is stored in Git.
 
 ## Requirements

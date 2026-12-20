@@ -1,5 +1,8 @@
 # kube-prometheus-stack, sized for two t3.medium nodes
 grafana:
+  grafana.ini:
+    server:
+      enable_gzip: true # makes the UI usable through a slow port-forward
   admin:
     existingSecret: grafana-admin
     userKey: admin-user
