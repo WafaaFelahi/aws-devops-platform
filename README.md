@@ -1,10 +1,12 @@
-# ShopOps: automated deployment of an e-commerce platform on Amazon EKS
+# AWS DevOps platform: automated deployment of an e-commerce platform on Amazon EKS
 
 DevOps & AWS Cloud mini-project (Prof. Meriem Belguidoum), for the AWS Academy Learner Lab.
 Application: [aws-containers/retail-store-sample-app](https://github.com/aws-containers/retail-store-sample-app)
 (see [LICENSE](LICENSE)).
 
 ## Architecture
+
+![Architecture of the AWS DevOps platform](docs/images/aws-devops-platform-architecture.png)
 
 | Layer | Components |
 |---|---|
